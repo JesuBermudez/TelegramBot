@@ -66,10 +66,10 @@ export default async function downloader(ctx, bot) {
       await safeEditStatus("📤 Enviando...");
 
       const fromUser = ctx.update.message.from;
-      const username = fromUser.username
-        ? `@${fromUser.username}`
-        : [fromUser.first_name, fromUser.last_name].filter(Boolean).join(" ") ||
-          "Usuario";
+      const username =
+        fromUser.username ||
+        [fromUser.first_name, fromUser.last_name].filter(Boolean).join(" ") ||
+        "Usuario";
       const userText = messageContent.slice(1).join(" ").trim();
 
       const captionMarkdown = userText
