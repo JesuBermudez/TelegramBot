@@ -1,9 +1,73 @@
 import fs from "fs";
+import https from "https";
+import path from "path";
+import axios from "axios";
+import FormData from "form-data";
 import handleMessageText from "../utils/handleMessageText.js";
 import { fetchWithRetry } from "../utils/fetchWithRetray.js";
 import { escapeMarkdownV2 } from "../utils/escapeMarkdownV2.js";
 
 const MAX_TELEGRAM_BOT_FILE_SIZE = 50 * 1024 * 1024; // 50 MB
+const VIDEO_UPLOAD_MAX_RETRIES = 2;
+const VIDEO_UPLOAD_RETRY_DELAY_MS = 2000;
+
+const telegramUploadAgent = new https.Agent({
+  keepAlive: false,
+  family: 4,
+});
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+function isTransientNetworkError(error) {
+  const code = error?.code || error?.errno;
+  if (code === "ECONNRESET" || code === "ETIMEDOUT" || code === "EPIPE") {
+    return true;
+  }
+  const msg = error?.message || "";
+  return msg.includes("socket hang up") || msg.includes("ECONNRESET");
+}
+
+async function uploadVideoToTelegram(chatId, videoPath, { caption, parseMode }) {
+  const form = new FormData();
+  form.append("chat_id", String(chatId));
+  form.append("supports_streaming", "true");
+  if (caption) {
+    form.append("caption", caption);
+  }
+  if (parseMode) {
+    form.append("parse_mode", parseMode);
+  }
+  form.append("video", fs.createReadStream(videoPath), {
+    filename: path.basename(videoPath),
+    contentType: "video/mp4",
+  });
+
+  return axios.post(
+    `https://api.telegram.org/bot${process.env.BOT_TOKEN}/sendVideo`,
+    form,
+    {
+      headers: form.getHeaders(),
+      httpsAgent: telegramUploadAgent,
+      maxBodyLength: Infinity,
+      maxContentLength: Infinity,
+      timeout: 120000,
+    },
+  );
+}
+
+async function sendVideoWithRetry(chatId, videoPath, options) {
+  for (let attempt = 0; attempt <= VIDEO_UPLOAD_MAX_RETRIES; attempt++) {
+    try {
+      return await uploadVideoToTelegram(chatId, videoPath, options);
+    } catch (error) {
+      if (attempt < VIDEO_UPLOAD_MAX_RETRIES && isTransientNetworkError(error)) {
+        await sleep(VIDEO_UPLOAD_RETRY_DELAY_MS * (attempt + 1));
+        continue;
+      }
+      throw error;
+    }
+  }
+}
 
 export default async function downloader(ctx, bot) {
   const { text } = handleMessageText(ctx.update.message); // command string and text
@@ -83,24 +147,23 @@ export default async function downloader(ctx, bot) {
         : `*${escapeMarkdownV2(username)}*`;
 
       try {
-        await ctx.replyWithVideo(
-          { source: tempVideoPath },
-          {
-            caption: captionMarkdown,
-            parse_mode: "MarkdownV2",
-            supports_streaming: true,
-          },
-        );
+        await sendVideoWithRetry(chatId, tempVideoPath, {
+          caption: captionMarkdown,
+          parseMode: "MarkdownV2",
+        });
       } catch (videoError) {
-        // Fallback without parse_mode if MarkdownV2 entity parsing failed
+        // Fallback without parse_mode only when Telegram rejects MarkdownV2 entity parsing (400)
+        const errorCode =
+          videoError.response?.data?.error_code ??
+          videoError.response?.error_code ??
+          videoError.response?.status;
+        if (errorCode !== 400) {
+          throw videoError;
+        }
         const plainCaption = userText ? `${username}: ${userText}` : username;
-        await ctx.replyWithVideo(
-          { source: tempVideoPath },
-          {
-            caption: plainCaption,
-            supports_streaming: true,
-          },
-        );
+        await sendVideoWithRetry(chatId, tempVideoPath, {
+          caption: plainCaption,
+        });
       }
 
       try {
@@ -114,10 +177,14 @@ export default async function downloader(ctx, bot) {
           "⏳ El servidor tardó demasiado en responder. Intenta nuevamente.";
       } else if (
         error.response?.error_code === 413 ||
-        error.response?.description?.includes("Request Entity Too Large")
+        error.response?.status === 413 ||
+        error.response?.description?.includes("Request Entity Too Large") ||
+        error.response?.data?.description?.includes("Request Entity Too Large")
       ) {
         errorMsg =
           "⚠️ El video supera el límite de 50 MB permitido por Telegram para bots.";
+      } else if (error.response?.data?.description) {
+        errorMsg += `\nTelegram: ${error.response.data.error_code ?? error.response.status} ${error.response.data.description}`;
       } else if (error.response?.data) {
         let serverError = "";
         try {

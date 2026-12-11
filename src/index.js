@@ -1,4 +1,5 @@
 import "dotenv/config";
+import https from "https";
 import { Telegraf } from "telegraf";
 import { start, help, commandsList } from "./commands/primary.js";
 import { all, add } from "./commands/mention.js";
@@ -15,14 +16,24 @@ import toPdf from "./commands/toPdf.js";
 import chatContextCount from "./utils/chatContext.js";
 import { initChatContext } from "./utils/chatContext.js";
 import { fetchUrlAsString } from "./commands/fetchUrl.js";
-import transcription from "./commands/transcription.js";
 import resume from "./commands/resume.js";
 import singleAIPetition from "./commands/singleAIPetition.js";
+import pc from "./commands/pc.js";
 
 const log = (tag, msg) =>
   console.error(`[${new Date().toISOString()}] [${tag}] ${msg}`);
 
-const bot = new Telegraf(process.env.BOT_TOKEN);
+const telegramAgent = new https.Agent({
+  keepAlive: false,
+  family: 4,
+});
+
+const bot = new Telegraf(process.env.BOT_TOKEN, {
+  telegram: {
+    agent: telegramAgent,
+    attachmentAgent: telegramAgent,
+  },
+});
 
 bot.start((ctx) => start(ctx));
 bot.help((ctx) => help(ctx, bot));
@@ -41,9 +52,9 @@ bot.command("get", (ctx) => downloader(ctx, bot));
 bot.command("pdf", (ctx) => toPdf(ctx, bot));
 bot.command("ctx", (ctx) => chatContextCount(ctx, bot));
 bot.command("fetch", (ctx) => fetchUrlAsString(ctx));
-bot.command("tran", (ctx) => transcription(ctx));
 bot.command("resume", (ctx) => resume(ctx));
 bot.command("ask", (ctx) => singleAIPetition(ctx));
+bot.command("pc", (ctx) => pc(ctx));
 
 bot.on("message", (ctx) => createdCommands(ctx, bot));
 
