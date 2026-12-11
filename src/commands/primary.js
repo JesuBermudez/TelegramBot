@@ -38,11 +38,9 @@ export function help(ctx, bot) {
     "__Uso__: - `/get link texto_extra`\n\n" +
     "   *13*. */fetch*  - Hace una petición a una URL y devuelve la respuesta o el error.\n" +
     "__Uso__: - `/fetch https://ejemplo.com/api`\n\n" +
-    "   *14*. */tran*  - Transcribe a texto un audio o nota de voz.\n" +
-    "__Uso__: - Responder con `/transcription` a un audio o nota de voz\n\n" +
-    "   *15*. */resume*  - Resume texto, imagen, audio o video.\n" +
+    "   *14*. */resume*  - Resume texto, imagen, audio o video.\n" +
     "__Uso__: - Responder con `/resume` a un mensaje con texto, imagen, audio o video\n\n" +
-    "   *16*. */ask*  - Pregúntale algo directamente a la IA.\n" +
+    "   *15*. */ask*  - Pregúntale algo directamente a la IA.\n" +
     "__Uso__: - `/ask pregunta` (ej: `/ask qué cocino hoy?`)\n\n";
 
   const finalMessage = escapeMarkdownV2(helpMessage, true);
