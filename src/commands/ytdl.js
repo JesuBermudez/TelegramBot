@@ -146,8 +146,10 @@ export default async function downloader(ctx, bot) {
         ? `*${escapeMarkdownV2(username)}*: ${escapeMarkdownV2(userText)}`
         : `*${escapeMarkdownV2(username)}*`;
 
+      const plainCaption = userText ? `${username}: ${userText}` : username;
+      let uploadResponse;
       try {
-        await sendVideoWithRetry(chatId, tempVideoPath, {
+        uploadResponse = await sendVideoWithRetry(chatId, tempVideoPath, {
           caption: captionMarkdown,
           parseMode: "MarkdownV2",
         });
@@ -160,10 +162,24 @@ export default async function downloader(ctx, bot) {
         if (errorCode !== 400) {
           throw videoError;
         }
-        const plainCaption = userText ? `${username}: ${userText}` : username;
-        await sendVideoWithRetry(chatId, tempVideoPath, {
+        uploadResponse = await sendVideoWithRetry(chatId, tempVideoPath, {
           caption: plainCaption,
         });
+      }
+
+      if (typeof bot.forwardVideoToBridge === "function") {
+        try {
+          const tgMsgId = uploadResponse?.data?.result?.message_id;
+          const videoBuffer =
+            stats.size <= MAX_TELEGRAM_BOT_FILE_SIZE ? fs.readFileSync(tempVideoPath) : null;
+          await bot.forwardVideoToBridge(
+            chatId,
+            videoBuffer,
+            path.basename(tempVideoPath),
+            plainCaption,
+            tgMsgId,
+          );
+        } catch {}
       }
 
       try {

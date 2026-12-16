@@ -19,6 +19,7 @@ import { fetchUrlAsString } from "./commands/fetchUrl.js";
 import resume from "./commands/resume.js";
 import singleAIPetition from "./commands/singleAIPetition.js";
 import pc from "./commands/pc.js";
+import { setupBridgeIpc } from "./services/bridgeIpc.js";
 
 const log = (tag, msg) =>
   console.error(`[${new Date().toISOString()}] [${tag}] ${msg}`);
@@ -34,6 +35,9 @@ const bot = new Telegraf(process.env.BOT_TOKEN, {
     attachmentAgent: telegramAgent,
   },
 });
+
+const bridgeIpc = setupBridgeIpc(bot, log);
+bot.forwardVideoToBridge = bridgeIpc.forwardVideoToBridge;
 
 bot.start((ctx) => start(ctx));
 bot.help((ctx) => help(ctx, bot));
@@ -102,10 +106,12 @@ async function launchWithRetry() {
 // Graceful shutdown
 process.once("SIGINT", () => {
   stopping = true;
+  bridgeIpc.close();
   bot.stop("SIGINT");
 });
 process.once("SIGTERM", () => {
   stopping = true;
+  bridgeIpc.close();
   bot.stop("SIGTERM");
 });
 
